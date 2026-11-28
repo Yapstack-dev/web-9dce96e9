@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Task Board</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4f5f7;color:#1f2933}
+header{padding:24px 20px 8px;max-width:1100px;margin:auto}
+h1{margin:0 0 16px;font-size:26px}
+form{display:flex;gap:8px}
+input[type=text]{flex:1;padding:10px 12px;border:1px solid #cbd2d9;border-radius:8px;font-size:15px}
+button{cursor:pointer;border:1px solid #cbd2d9;background:#fff;border-radius:6px;padding:4px 8px;font-size:13px}
+form button{background:#3e5c76;color:#fff;border:0;padding:10px 18px;font-size:15px;border-radius:8px}
+#msg{max-width:1100px;margin:8px auto;padding:0 20px;min-height:20px;color:#b3261e}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1100px;margin:auto;padding:12px 20px 40px}
+.col{background:#e4e7eb;border-radius:12px;padding:12px;min-height:200px}
+.col.over{outline:2px dashed #3e5c76}
+.col h2{font-size:14px;text-transform:uppercase;letter-spacing:.05em;margin:0 0 10px;display:flex;justify-content:space-between;color:#52606d}
+.card{background:#fff;border-radius:8px;padding:10px;margin-bottom:8px;box-shadow:0 1px 2px #0002;cursor:grab}
+.card .t{display:flex;gap:8px;align-items:flex-start;word-break:break-word}
+.card.done .t span{text-decoration:line-through;color:#7b8794}
+.acts{margin-top:8px;display:flex;gap:4px;flex-wrap:wrap}
+.empty,.loading{color:#7b8794;font-size:14px;text-align:center;padding:16px 0}
+@media(max-width:700px){.board{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Task Board</h1>
+<form id="f"><input type="text" id="title" placeholder="New task title" required maxlength="200"><button>Add task</button></form></header>
+<div id="msg"></div>
+<main class="board" id="board"></main>
+<script>
+const COLS=[['todo','To Do'],['in_progress','In Progress'],['done','Done']];
+let tasks=[],loading=true;
+const $=s=>document.querySelector(s);
+function err(m){$('#msg').textContent=m||''}
+async function call(method,url,body){
+  const r=await fetch('/api'+url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  if(!r.ok)throw new Error('Request failed ('+r.status+')');
+  return r.json();
+}
+async function load(){
+  loading=true;render();
+  try{tasks=await call('GET','/tasks');err()}catch(e){err('Could not load tasks. '+e.message)}
+  loading=false;render();
+}
+async function move(id,status){
+  try{const u=await call('PATCH','/tasks/'+id,{status,completed:status==='done'});
+  tasks=tasks.map(t=>t.id===id?u:t);err()}catch(e){err(e.message)}render();
+}
+async function toggle(t,on){
+  try{const u=await call('PATCH','/tasks/'+t.id,on?{status:'done',completed:true}:{status:'todo',completed:false});
+  tasks=tasks.map(x=>x.id===t.id?u:x);err()}catch(e){err(e.message)}render();
+}
+async function del(id){
+  try{await call('DELETE','/tasks/'+id);tasks=tasks.filter(t=>t.id!==id);err()}catch(e){err(e.message)}render();
+}
+function el(tag,props,...kids){const e=document.createElement(tag);Object.assign(e,props||{});kids.forEach(k=>e.append(k));return e}
+function render(){
+  const b=$('#board');b.innerHTML='';
+  COLS.forEach(([key,label],i)=>{
+    const list=tasks.filter(t=>t.status===key);
+    const col=el('section',{className:'col'});
+    col.append(el('h2',{},label,el('span',{textContent:list.length})));
+    col.ondragover=e=>{e.preventDefault();col.classList.add('over')};
+    col.ondragleave=()=>col.classList.remove('over');
+    col.ondrop=e=>{e.preventDefault();col.classList.remove('over');const id=Number(e.dataTransfer.getData('text'));const t=tasks.find(x=>x.id===id);if(t&&t.status!==key)move(id,key)};
+    if(loading)col.append(el('div',{className:'loading',textContent:'Loading…'}));
+    else if(!list.length)col.append(el('div',{className:'empty',textContent:'No tasks'}));
+    list.forEach(t=>{
+      const c=el('div',{className:'card'+(key==='done'?' done':''),draggable:true});
+      c.ondragstart=e=>e.dataTransfer.setData('text',String(t.id));
+      const cb=el('input',{type:'checkbox',checked:!!t.completed||key==='done',title:'Mark complete'});
+      cb.onchange=()=>toggle(t,cb.checked);
+      c.append(el('div',{className:'t'},cb,el('span',{textContent:t.title})));
+      const a=el('div',{className:'acts'});
+      if(i>0){const x=el('button',{textContent:'← '+COLS[i-1][1]});x.onclick=()=>move(t.id,COLS[i-1][0]);a.append(x)}
+      if(i<2){const x=el('button',{textContent:COLS[i+1][1]+' →'});x.onclick=()=>move(t.id,COLS[i+1][0]);a.append(x)}
+      const d=el('button',{textContent:'Delete'});d.onclick=()=>del(t.id);a.append(d);
+      c.append(a);col.append(c);
+    });
+    b.append(col);
+  });
+}
+$('#f').onsubmit=async e=>{
+  e.preventDefault();
+  const title=$('#title').value.trim();if(!title)return;
+  try{const t=await call('POST','/tasks',{title});tasks.push(t);$('#title').value='';err()}catch(x){err('Could not add task. '+x.message)}
+  render();
+};
+load();
+</script></body></html>
